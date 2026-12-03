@@ -49,6 +49,9 @@ class DynamicEnergySensorDescription(SensorEntityDescription):
 
     value_fn: Callable[[ProviderPrices], StateType | None]
     coordinator_value_fn: Callable[[DynamicPriceCoordinator], StateType | None] | None = None
+    # A price state read from the coordinator (e.g. its merged multi-day
+    # curve). Unlike coordinator_value_fn it keeps the price unit.
+    coordinator_price_fn: Callable[[DynamicPriceCoordinator], StateType | None] | None = None
     extra_attrs_fn: Callable[[ProviderPrices, str], dict[str, Any] | None] | None = None
     coordinator_extra_attrs_fn: Callable[[DynamicPriceCoordinator, str], dict[str, Any] | None] | None = None
     available_fn: Callable[[ProviderPrices], bool] | None = None
@@ -119,6 +122,48 @@ def _next_gas_price_value(prices: ProviderPrices) -> float | None:
         return None
     next_price = find_next_price(series.prices)
     return next_price.total_price if next_price else None
+
+
+def _current_gas_price_coord_value(
+    coordinator: DynamicPriceCoordinator,
+) -> float | None:
+    """Current gas price from the merged multi-day gas curve.
+
+    An Essent gas day runs 06:00 -> 06:00, so before 06:00 the price in force
+    belongs to the gas day listed under yesterday's date, which today's
+    series alone does not contain.
+    """
+    current = find_current_price(coordinator.all_gas_prices)
+    return current.total_price if current else None
+
+
+def _next_gas_price_coord_value(
+    coordinator: DynamicPriceCoordinator,
+) -> float | None:
+    """Next gas price from the merged multi-day gas curve."""
+    next_price = find_next_price(coordinator.all_gas_prices)
+    return next_price.total_price if next_price else None
+
+
+def _average_gas_price_value(prices: ProviderPrices) -> float | None:
+    series = _gas_series(prices)
+    if series is None:
+        return None
+    return calculate_average_price(series.prices)
+
+
+def _lowest_gas_price_value(prices: ProviderPrices) -> float | None:
+    series = _gas_series(prices)
+    if series is None:
+        return None
+    return calculate_min_price(series.prices)
+
+
+def _highest_gas_price_value(prices: ProviderPrices) -> float | None:
+    series = _gas_series(prices)
+    if series is None:
+        return None
+    return calculate_max_price(series.prices)
 
 
 def _current_breakdown_value(
@@ -232,23 +277,6 @@ def _price_extra_attrs(
     return data
 
 
-def _current_price_extra_attrs(
-    prices: ProviderPrices, provider_id: str
-) -> dict[str, Any] | None:
-    series = _electricity_series(prices)
-    if series is None:
-        return None
-    current = find_current_price(series.prices)
-    if current is None:
-        return None
-    data: dict[str, Any] = {
-        ATTR_PROVIDER: provider_id,
-        ATTR_PRICE_BREAKDOWN: current.breakdown,
-        "hourly_prices": _price_points_attr(series.prices),
-    }
-    return data
-
-
 def _current_price_coord_extra_attrs(
     coordinator: DynamicPriceCoordinator, provider_id: str
 ) -> dict[str, Any] | None:
@@ -269,6 +297,29 @@ def _current_price_coord_extra_attrs(
         ATTR_PROVIDER: provider_id,
         ATTR_PRICE_BREAKDOWN: current.breakdown,
         "hourly_prices": _price_points_attr(coordinator.all_electricity_prices),
+    }
+    return data
+
+
+def _current_gas_price_coord_extra_attrs(
+    coordinator: DynamicPriceCoordinator, provider_id: str
+) -> dict[str, Any] | None:
+    """Return current gas price attrs with the full multi-day gas curve.
+
+    Built only from the gas series. The breakdown comes from the gas slot in
+    force now, looked up in the merged curve: an Essent gas day runs
+    06:00 -> 06:00, so before 06:00 that slot belongs to yesterday's gas day.
+    """
+    if _gas_series(coordinator.data) is None:
+        return None
+    all_gas = coordinator.all_gas_prices
+    current = find_current_price(all_gas)
+    if current is None:
+        return None
+    data: dict[str, Any] = {
+        ATTR_PROVIDER: provider_id,
+        ATTR_PRICE_BREAKDOWN: current.breakdown,
+        "hourly_prices": _price_points_attr(all_gas),
     }
     return data
 
@@ -423,7 +474,7 @@ TOMORROW_GAS_SENSORS: tuple[DynamicEnergySensorDescription, ...] = (
         translation_key="tomorrow_average_gas_price",
         name="Tomorrow average gas price",
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=_average_price_value,
+        value_fn=_average_gas_price_value,
         extra_attrs_fn=_price_extra_attrs,
         available_fn=_gas_available,
         energy_type="gas",
@@ -434,7 +485,7 @@ TOMORROW_GAS_SENSORS: tuple[DynamicEnergySensorDescription, ...] = (
         translation_key="tomorrow_lowest_gas_price",
         name="Tomorrow lowest gas price",
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=_lowest_price_value,
+        value_fn=_lowest_gas_price_value,
         extra_attrs_fn=_price_extra_attrs,
         available_fn=_gas_available,
         entity_registry_enabled_default=False,
@@ -446,7 +497,7 @@ TOMORROW_GAS_SENSORS: tuple[DynamicEnergySensorDescription, ...] = (
         translation_key="tomorrow_highest_gas_price",
         name="Tomorrow highest gas price",
         state_class=SensorStateClass.MEASUREMENT,
-        value_fn=_highest_price_value,
+        value_fn=_highest_gas_price_value,
         extra_attrs_fn=_price_extra_attrs,
         available_fn=_gas_available,
         entity_registry_enabled_default=False,
@@ -462,7 +513,8 @@ GAS_SENSORS: tuple[DynamicEnergySensorDescription, ...] = (
         name="Current gas price",
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=_current_gas_price_value,
-        extra_attrs_fn=_current_price_extra_attrs,
+        coordinator_price_fn=_current_gas_price_coord_value,
+        coordinator_extra_attrs_fn=_current_gas_price_coord_extra_attrs,
         available_fn=_gas_available,
         energy_type="gas",
     ),
@@ -472,6 +524,7 @@ GAS_SENSORS: tuple[DynamicEnergySensorDescription, ...] = (
         name="Next gas price",
         state_class=SensorStateClass.MEASUREMENT,
         value_fn=_next_gas_price_value,
+        coordinator_price_fn=_next_gas_price_coord_value,
         extra_attrs_fn=_price_extra_attrs,
         available_fn=_gas_available,
         energy_type="gas",
@@ -590,6 +643,8 @@ class DynamicPriceSensor(DynamicPriceEntity, SensorEntity):
         prices = self._get_prices()
         if prices is None:
             return None
+        if self.entity_description.coordinator_price_fn:
+            return self.entity_description.coordinator_price_fn(self.coordinator)
         return self.entity_description.value_fn(prices)
 
     @property

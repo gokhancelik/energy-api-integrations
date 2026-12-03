@@ -275,6 +275,129 @@ from custom_components.dynamic_energy_prices.providers import (  # noqa: E402
 )
 
 
+# --- Realistic multi-day Essent response (yesterday + today + tomorrow) -------
+#
+# Modelled on a live Essent response from 2026-12-03 (Europe/Amsterdam).
+# Electricity has 24 hourly tariffs per calendar day. Gas has ONE price per
+# gas day, and a gas day runs 06:00 -> 06:00 the next day, so the gas tariffs
+# listed under a date do not start at 00:00 local time.
+
+ESSENT_TODAY = "2026-12-03"
+ESSENT_YESTERDAY = "2026-12-02"
+ESSENT_TOMORROW = "2026-12-04"
+ESSENT_GAS_DAY_START_HOUR = 6
+
+# Hour-of-day shape of the electricity curve (morning/evening peaks).
+_ESSENT_ELECTRICITY_SHAPE = [
+    0.000, -0.012, -0.020, -0.031, -0.028, -0.010, 0.045, 0.160,
+    0.240, 0.190, 0.120, 0.060, 0.030, 0.020, 0.050, 0.110,
+    0.230, 0.420, 0.510, 0.380, 0.210, 0.120, 0.070, 0.030,
+]
+# First hour of each day; today's 00:00 price is the observed 0.42895.
+ESSENT_ELECTRICITY_BASE = {
+    ESSENT_YESTERDAY: 0.40133,
+    ESSENT_TODAY: 0.42895,
+    ESSENT_TOMORROW: 0.48271,
+}
+# One gas price per gas day; today's is the observed 1.82776 EUR/m3.
+ESSENT_GAS_DAY_PRICES = {
+    ESSENT_YESTERDAY: 1.80911,
+    ESSENT_TODAY: 1.82776,
+    ESSENT_TOMORROW: 1.79342,
+}
+ESSENT_GAS_MARKET_PRICE = {
+    ESSENT_YESTERDAY: 0.41203,
+    ESSENT_TODAY: 0.43068,
+    ESSENT_TOMORROW: 0.39634,
+}
+
+
+def essent_electricity_day_prices(date_str: str) -> list[float]:
+    """Return the 24 hourly electricity totals the fixture uses for a date."""
+    base = ESSENT_ELECTRICITY_BASE[date_str]
+    return [round(base + delta, 5) for delta in _ESSENT_ELECTRICITY_SHAPE]
+
+
+def _essent_tariff(
+    start: datetime, end: datetime, total: float, market: float, tax: float
+) -> dict[str, Any]:
+    fee = round(total - market - tax, 5)
+    return {
+        "startDateTime": start.strftime("%Y-%m-%dT%H:%M:%S"),
+        "endDateTime": end.strftime("%Y-%m-%dT%H:%M:%S"),
+        "totalAmount": total,
+        "totalAmountEx": round(total / 1.21, 5),
+        "totalAmountVat": round(total - total / 1.21, 5),
+        "groups": [
+            {"description": "Beursprijs", "type": "MARKET_PRICE", "amount": market},
+            {"description": "Inkoopvergoeding", "type": "PURCHASING_FEE", "amount": fee},
+            {"description": "Energiebelasting", "type": "TAX", "amount": tax},
+        ],
+    }
+
+
+def make_essent_multiday_response(gas_tariffs: str = "hourly") -> dict[str, Any]:
+    """Build an Essent API response for yesterday, today and tomorrow.
+
+    ``gas_tariffs`` selects how the single gas-day price is listed:
+    ``"hourly"`` gives 24 hourly tariffs from 06:00 to 06:00 next day, all at
+    the same price; ``"daily"`` gives one tariff spanning the whole gas day.
+    """
+    from datetime import timedelta
+
+    if gas_tariffs not in ("hourly", "daily"):
+        raise ValueError(gas_tariffs)
+
+    days = []
+    for date_str in (ESSENT_YESTERDAY, ESSENT_TODAY, ESSENT_TOMORROW):
+        midnight = datetime.fromisoformat(date_str)
+        electricity = [
+            _essent_tariff(
+                midnight + timedelta(hours=h),
+                midnight + timedelta(hours=h + 1),
+                total,
+                market=round(total - 0.13145, 5),
+                tax=0.11085,
+            )
+            for h, total in enumerate(essent_electricity_day_prices(date_str))
+        ]
+
+        gas_start = midnight + timedelta(hours=ESSENT_GAS_DAY_START_HOUR)
+        gas_total = ESSENT_GAS_DAY_PRICES[date_str]
+        gas_market = ESSENT_GAS_MARKET_PRICE[date_str]
+        if gas_tariffs == "hourly":
+            slots = [
+                (gas_start + timedelta(hours=h), gas_start + timedelta(hours=h + 1))
+                for h in range(24)
+            ]
+        else:
+            slots = [(gas_start, gas_start + timedelta(hours=24))]
+        gas = [
+            _essent_tariff(start, end, gas_total, market=gas_market, tax=0.7268)
+            for start, end in slots
+        ]
+
+        days.append(
+            {
+                "date": date_str,
+                "electricity": {
+                    "energyType": "electricity",
+                    "unitOfMeasurement": "kWh",
+                    "vatPercentage": 21,
+                    "tariffs": electricity,
+                },
+                "gas": {
+                    "energyType": "gas",
+                    "unitOfMeasurement": "m³",
+                    "vatPercentage": 21,
+                    "tariffs": gas,
+                },
+            }
+        )
+
+    return {"prices": days, "currency": "EUR"}
+
+
 def _make_pricepoint(
     hour: int,
     total_price: float,

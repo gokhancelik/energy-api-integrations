@@ -693,9 +693,24 @@ class TestGazFunctions:
             value = _next_gas_price_value(mock_provider_prices)
             assert value is None
 
-    def test_current_price_extra_attrs_none_for_none_input(self) -> None:
-        from custom_components.dynamic_energy_prices.sensor import _current_price_extra_attrs
-        assert _current_price_extra_attrs(None, "test") is None  # type: ignore[arg-type]
+    def test_current_gas_price_extra_attrs_none_for_none_input(self) -> None:
+        from custom_components.dynamic_energy_prices.sensor import (
+            _current_gas_price_coord_extra_attrs,
+        )
+        coordinator = MagicMock()
+        coordinator.data = None
+        assert _current_gas_price_coord_extra_attrs(coordinator, "test") is None
+
+    def test_current_gas_price_extra_attrs_none_without_gas(
+        self, mock_provider_prices_electricity_only: Any
+    ) -> None:
+        from custom_components.dynamic_energy_prices.sensor import (
+            _current_gas_price_coord_extra_attrs,
+        )
+        coordinator = MagicMock()
+        coordinator.data = mock_provider_prices_electricity_only
+        coordinator.all_gas_prices = []
+        assert _current_gas_price_coord_extra_attrs(coordinator, "test") is None
 
 
 class TestBreakdownEdgeCases:
@@ -889,16 +904,21 @@ class TestCheapestBlockEdgeCases:
         assert attrs is not None
         assert attrs["provider"] == "test_provider"
 
-    def test_current_price_extra_attrs_none_when_current_missing(
+    def test_current_gas_price_extra_attrs_none_when_current_missing(
         self, mock_provider_prices: Any
     ) -> None:
-        from custom_components.dynamic_energy_prices.sensor import _current_price_extra_attrs
+        from custom_components.dynamic_energy_prices.sensor import (
+            _current_gas_price_coord_extra_attrs,
+        )
+        coordinator = MagicMock()
+        coordinator.data = mock_provider_prices
+        coordinator.all_gas_prices = mock_provider_prices.gas.prices
 
         with patch(
             "custom_components.dynamic_energy_prices.sensor.find_current_price",
             return_value=None,
         ):
-            attrs = _current_price_extra_attrs(mock_provider_prices, "test")
+            attrs = _current_gas_price_coord_extra_attrs(coordinator, "test")
             assert attrs is None
 
 

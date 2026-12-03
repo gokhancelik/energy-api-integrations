@@ -27,6 +27,7 @@ from .providers import (
     ProviderConnectionError,
     ProviderPrices,
     ProviderResponseError,
+    market_date,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -50,6 +51,7 @@ class DynamicPriceCoordinator(DataUpdateCoordinator[ProviderPrices]):
         self._tomorrow_data: ProviderPrices | None = None
         self._yesterday_data: ProviderPrices | None = None
         self._all_electricity_prices: list = []
+        self._all_gas_prices: list = []
         self._last_update_time: datetime | None = None
         self._consecutive_failures = 0
         self._hourly_sync_unsub: Callable[[], None] | None = None
@@ -83,9 +85,7 @@ class DynamicPriceCoordinator(DataUpdateCoordinator[ProviderPrices]):
         self._last_successful_data = data
         self._last_update_time = datetime.now(timezone.utc)
 
-        tomorrow_str = (
-            datetime.now(timezone.utc) + timedelta(days=1)
-        ).strftime("%Y-%m-%d")
+        tomorrow_str = market_date(1)
         try:
             async with asyncio.timeout(15):
                 self._tomorrow_data = await self.provider.async_fetch_prices_for_date(
@@ -96,9 +96,7 @@ class DynamicPriceCoordinator(DataUpdateCoordinator[ProviderPrices]):
 
         self._yesterday_data = None
         if getattr(self.provider, "provides_yesterday_data", False):
-            yesterday_str = (
-                datetime.now(timezone.utc) - timedelta(days=1)
-            ).strftime("%Y-%m-%d")
+            yesterday_str = market_date(-1)
             try:
                 async with asyncio.timeout(15):
                     self._yesterday_data = (
@@ -109,8 +107,11 @@ class DynamicPriceCoordinator(DataUpdateCoordinator[ProviderPrices]):
             except (ProviderConnectionError, ProviderResponseError):
                 self._yesterday_data = None
 
-        self._all_electricity_prices = self._merge_all_electricity_prices(
-            data, self._yesterday_data, self._tomorrow_data
+        self._all_electricity_prices = self._merge_all_prices(
+            "electricity", data, self._yesterday_data, self._tomorrow_data
+        )
+        self._all_gas_prices = self._merge_all_prices(
+            "gas", data, self._yesterday_data, self._tomorrow_data
         )
 
         return data
@@ -156,22 +157,25 @@ class DynamicPriceCoordinator(DataUpdateCoordinator[ProviderPrices]):
         return self._last_update_time
 
     @staticmethod
-    def _merge_all_electricity_prices(
+    def _merge_all_prices(
+        energy_type: str,
         today: ProviderPrices | None,
         yesterday: ProviderPrices | None,
         tomorrow: ProviderPrices | None,
     ) -> list:
-        """Merge electricity prices from all available days, sorted by start.
+        """Merge one energy type's prices from all available days, by start.
 
         Includes yesterday + today + tomorrow (when available) so automations
-        can schedule across midnight. Only reads the electricity series; value
-        sensors keep using today's data separately.
+        can schedule across midnight. ``energy_type`` is the ``ProviderPrices``
+        field to read (``"electricity"`` or ``"gas"``); the series are never
+        mixed. Value sensors keep using today's data separately.
         """
         merged: list = []
         for source in (yesterday, today, tomorrow):
-            if source is None or source.electricity is None:
+            series = getattr(source, energy_type, None) if source else None
+            if series is None:
                 continue
-            merged.extend(source.electricity.prices)
+            merged.extend(series.prices)
         merged.sort(key=lambda point: point.start)
         return merged
 
@@ -179,6 +183,15 @@ class DynamicPriceCoordinator(DataUpdateCoordinator[ProviderPrices]):
     def all_electricity_prices(self) -> list:
         """Return merged electricity prices across all available days."""
         return list(self._all_electricity_prices)
+
+    @property
+    def all_gas_prices(self) -> list:
+        """Return merged gas prices across all available days.
+
+        Essent gas days run 06:00 -> 06:00, so before 06:00 the gas price in
+        force comes from the gas day listed under yesterday's date.
+        """
+        return list(self._all_gas_prices)
 
     @callback
     def _schedule_next_hourly_sync(self) -> None:

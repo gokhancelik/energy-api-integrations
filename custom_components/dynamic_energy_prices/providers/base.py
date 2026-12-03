@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import aiohttp
 import voluptuous as vol
@@ -44,6 +45,21 @@ class ProviderConnectionError(Exception):
 
 class ProviderResponseError(Exception):
     """Raised when the provider returns an unexpected response."""
+
+
+# Dutch and Belgian prices are published per calendar day in this timezone.
+MARKET_TZ = ZoneInfo("Europe/Amsterdam")
+
+
+def market_date(days_offset: int = 0) -> str:
+    """Return the local market date (YYYY-MM-DD), offset by whole days.
+
+    Uses the Europe/Amsterdam calendar day, not the UTC one: between local
+    midnight and 01:00 (02:00 in summer) the UTC date is still yesterday.
+    """
+    return (datetime.now(MARKET_TZ) + timedelta(days=days_offset)).strftime(
+        "%Y-%m-%d"
+    )
 
 
 BREAKDOWN_MARKET_PRICE = "market_price"

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
 import aiohttp
@@ -19,6 +19,7 @@ from .base import (
     ProviderConnectionError,
     ProviderPrices,
     ProviderResponseError,
+    market_date,
 )
 
 API_ENDPOINT = "https://graphql.frankenergie.nl/"
@@ -125,7 +126,7 @@ class FrankEnergiePriceProvider(PriceProvider):
 
     async def async_fetch_prices(self) -> ProviderPrices:
         """Fetch dynamic energy prices from Frank Energie's public GraphQL API."""
-        today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        today_str = market_date()
         return await self._fetch_for_date(today_str)
 
     async def async_fetch_prices_for_date(self, date: str) -> ProviderPrices | None:
