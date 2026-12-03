@@ -8,7 +8,9 @@
 - Vendored API clients in-repo (no upstream PyPI dependency)
 - Alias providers (e.g. Eneco → EnergyZero) subclass the parent provider, override only `provider_id` + `display_name`
 - **Bundled chart card:** `frontend/dynamic-energy-prices-chart.js` is served and registered by `frontend_loader.py` (via `frontend.add_extra_js_url`). The optional dashboard price chart uses `custom:dynamic-energy-prices-chart`; `hourly_prices` includes `start_iso`/`end_iso` so past + future days are placed correctly.
-- **Hourly sync timer:** coordinator fires `async_update_listeners()` at each local `:00` hour boundary, so sensor state changes (`last_changed`) align with actual price slot transitions, not with the randomized coordinator refresh offset.
+- **Hourly sync timer:** coordinator fires `async_update_listeners()` at each local `:00` hour boundary, so sensor state changes (`last_changed`) align with actual price slot transitions, not with the randomized coordinator refresh offset. It also re-points `coordinator.data` at today's cached day, which is how sensors move to the new day at midnight during an outage.
+- **Per-day price cache:** the coordinator caches `ProviderPrices` per market date (`market_date()`, Europe/Amsterdam) and persists it with `helpers.storage.Store` (key `dynamic_energy_prices.prices.<entry_id>`, removed in `async_remove_entry`). `data` = today's cached day; `tomorrow_data`/`yesterday_data`/`all_*_prices` read the cache by date. Days before yesterday are pruned.
+- **Availability = data, not last fetch:** `DynamicPriceEntity.available` is `coordinator.data is not None` (not HA's `last_update_success`); sensors need their own day cached. A failed fetch only shows in `data_status` (`ok`/`stale`/`no_data`), the `data_stale` attribute and the repair issue. While failing, `update_interval` drops to `RETRY_INTERVAL_MINUTES` (10). Setup uses `async_refresh()` instead of `async_config_entry_first_refresh()` when a cache for today exists, so a restart during an outage doesn't fail setup.
 
 ## Providers
 
@@ -36,6 +38,10 @@ pytest tests/ -k "not config_flow and not coordinator and not init"  # skip HA-f
 - 6 config_flow + 3 coordinator + 2 init tests need real `hass` fixture from `pytest-homeassistant-custom-component`; they fail if it's not installed.
 - Essent `async_fetch_prices_for_date` is server from cache (no extra HTTP call). Call `async_fetch_prices()` first to populate the cache.
 - Smoke scripts: only `scripts/smoke_test_essent.py` exists.
+- **Run the HA-fixture tests locally via WSL** (Ubuntu): CI runs Python 3.12 (resolves HA 2025.1.x) and 3.13 (HA 2026.x), and they differ (e.g. only HA 2025.1 fails on lingering timers). Create both venvs with `uv venv -p 3.12|3.13 ~/.venvs/<name>` + `uv pip install aiohttp -r requirements_test.txt`, then run `pytest` from `/mnt/c/Projects/energy-api-integrations`. From Git Bash use `MSYS_NO_PATHCONV=1 wsl ...`.
+- **Coordinator tests must `await coordinator.async_shutdown()`**, or HA's test harness fails on the lingering hourly-sync timer.
+- In the mocked HA, `homeassistant.core.callback` is a pass-through (a `MagicMock` would silently replace every `@callback` method), `Store` is in-memory (`MEMORY_STORAGE`, cleared per test) and the coordinator stand-in implements `async_refresh` like HA (keeps `data` on failure).
+- Use `datetime.now(timezone.utc)` for "now" in price lookups and tests. A naive `datetime.now().astimezone()` is skewed by freezegun on non-UTC hosts.
 
 ## CI / Validation
 
@@ -47,6 +53,7 @@ pytest tests/ -k "not config_flow and not coordinator and not init"  # skip HA-f
   - Brand icon at `custom_components/<domain>/brand/icon.png`
   - GitHub repo must have at least one HACS-relevant topic (`hacs`, `home-assistant`, etc.)
 - No linter, formatter, pre-commit, or typechecker configured.
+- **Translations:** HA reads custom-integration texts from `translations/en.json`, not `strings.json`. Keep both identical (`test_runtime_translations_match_strings` enforces it).
 
 ## Release
 
@@ -85,6 +92,17 @@ gh release create vX.Y.Z --title "vX.Y.Z" --notes-file "C:\Users\gokha\AppData\L
 - GitHub PAT format for git: username = `x-oauth-basic`, password = PAT
 
 ## Changelog
+
+### v0.28.0
+
+- **Sensors stay available while the provider is unreachable:** a failed fetch no longer makes every sensor unavailable. Prices are cached per day (today, tomorrow and, for Essent, yesterday) and the sensors keep showing them for as long as the cache covers the day they need. At midnight they move on to the cached prices of the new day, so an outage of a few hours, even across midnight, goes unnoticed in automations. A sensor only becomes unavailable when its day isn't cached (e.g. tomorrow's prices were never fetched).
+- **New `data_status` sensor** (enabled by default): `ok`, `stale` (cached prices shown) or `no_data`, with `last_successful_update`, `failing_since`, `consecutive_failures`, `last_error` and `next_attempt` attributes. Every price sensor (and the cheap-electricity binary sensor) also has a `data_stale` attribute, plus `last_successful_update` while stale. The auto-installed dashboard shows a warning card while the status isn't `ok`, e.g. "Couldn't reach Essent since 14:05. Showing the prices fetched at 03-12 13:00. Trying again at 14:25."
+- **Faster retries:** while fetching fails, the integration retries every 10 minutes instead of every 60, and goes back to 60 after a success. The `next_update` sensor now shows the real next attempt (it used to show last success + 60 minutes, which was in the past during an outage). A fetch that timed out is now counted as a failure too.
+- **Cache survives restarts:** prices are saved to Home Assistant's storage, so a restart during an outage sets up with the cached prices instead of failing. The cache is deleted when the integration entry is removed.
+- **Robustness:** each fetched result is cached under the day its prices are actually for, and tomorrow/yesterday are requested relative to the day the provider returned, so a refresh that runs across midnight can't store prices under the wrong day. If the new day isn't cached at midnight (tomorrow's prices weren't fetched in time), the integration fetches right away instead of waiting for the next scheduled refresh. Unexpected provider errors count as failed fetches, and a broken tomorrow response no longer discards the freshly fetched today. Essent now reports a failed fetch when its response has no prices for today, instead of returning another day's prices as today's. The hourly sync follows UTC hour boundaries rather than the host's timezone.
+- **Translations are now loaded:** added `translations/en.json` (Home Assistant only reads custom-integration translations from there, not from `strings.json`), so the Data status states, the repair issue and the config/options flow labels show their proper texts.
+- Repair issue text now says the cached prices are shown and how often it retries. Sensors no longer log a warning on every availability check; Home Assistant logs the outage and the recovery once.
+- Tests: CI's Python 3.12 job is green again (coordinator tests now stop their hourly timer), three tests no longer fail between 23:00 and midnight, and the truncated, unused `tests/fixtures/essent_live_response.json` is removed.
 
 ### v0.27.2
 

@@ -38,6 +38,11 @@ from custom_components.dynamic_energy_prices.sensor import (
 
 
 
+def _today_noon() -> datetime:
+    """Noon today (local), the day the mock prices are built for."""
+    return datetime.now().astimezone().replace(hour=12, minute=0, second=0, microsecond=0)
+
+
 class TestSensorValueFunctions:
     """Test the sensor value extraction functions."""
 
@@ -46,7 +51,8 @@ class TestSensorValueFunctions:
         assert value is not None
         assert isinstance(value, float)
 
-    def test_next_price_value(self, mock_provider_prices: Any) -> None:
+    def test_next_price_value(self, mock_provider_prices: Any, freezer: Any) -> None:
+        freezer.move_to(_today_noon())
         value = _next_price_value(mock_provider_prices)
         assert value is not None
         assert isinstance(value, float)
@@ -72,7 +78,8 @@ class TestSensorValueFunctions:
         assert value is not None
         assert isinstance(value, float)
 
-    def test_next_gas_price(self, mock_provider_prices: Any) -> None:
+    def test_next_gas_price(self, mock_provider_prices: Any, freezer: Any) -> None:
+        freezer.move_to(_today_noon())
         value = _next_gas_price_value(mock_provider_prices)
         assert value is not None
         assert isinstance(value, float)
@@ -253,21 +260,13 @@ class TestDiagnosticSensors:
 
     def test_next_update_value(self) -> None:
         coordinator = MagicMock()
-        coordinator.last_update_time = datetime(2026, 6, 26, 12, 0, 0, tzinfo=timezone.utc)
-        coordinator.update_interval = timedelta(hours=1)
+        coordinator.next_refresh_time = datetime(2026, 6, 26, 13, 0, 0, tzinfo=timezone.utc)
         value = _next_update_value(coordinator)
         assert value == "2026-06-26T13:00:00+00:00"
 
     def test_next_update_value_none(self) -> None:
         coordinator = MagicMock()
-        coordinator.last_update_time = None
-        coordinator.update_interval = timedelta(hours=1)
-        assert _next_update_value(coordinator) is None
-
-    def test_next_update_value_no_interval(self) -> None:
-        coordinator = MagicMock()
-        coordinator.last_update_time = datetime(2026, 6, 26, 12, 0, 0)
-        coordinator.update_interval = None
+        coordinator.next_refresh_time = None
         assert _next_update_value(coordinator) is None
 
     def test_diagnostic_sensor_count(self) -> None:
@@ -763,7 +762,7 @@ class TestFuturePrices:
         from custom_components.dynamic_energy_prices.sensor import _future_prices
         from custom_components.dynamic_energy_prices.providers import PricePoint
 
-        now = datetime.now().astimezone()
+        now = datetime.now(timezone.utc)
         prices = [
             PricePoint(
                 start=now.replace(hour=h, minute=0, second=0, microsecond=0),
@@ -785,7 +784,7 @@ class TestFuturePrices:
         from custom_components.dynamic_energy_prices.sensor import _future_prices
         from custom_components.dynamic_energy_prices.providers import PricePoint
 
-        now = datetime.now().astimezone()
+        now = datetime.now(timezone.utc)
         prices = [
             PricePoint(
                 start=now.replace(hour=h, minute=0, second=0, microsecond=0),
@@ -806,7 +805,7 @@ class TestFuturePrices:
         from custom_components.dynamic_energy_prices.sensor import _future_prices
         from custom_components.dynamic_energy_prices.providers import PricePoint
 
-        now = datetime.now().astimezone()
+        now = datetime.now(timezone.utc)
         past_prices = [
             PricePoint(
                 start=now - timedelta(hours=2),

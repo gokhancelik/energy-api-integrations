@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -126,7 +126,7 @@ def calculate_max_price(prices: list[PricePoint]) -> float | None:
 
 def find_current_price(prices: list[PricePoint]) -> PricePoint | None:
     """Find the price point covering the current time."""
-    now = datetime.now().astimezone()
+    now = datetime.now(timezone.utc)
     for p in prices:
         if p.start <= now < p.end:
             return p
@@ -135,7 +135,7 @@ def find_current_price(prices: list[PricePoint]) -> PricePoint | None:
 
 def find_next_price(prices: list[PricePoint]) -> PricePoint | None:
     """Find the first upcoming price point."""
-    now = datetime.now().astimezone()
+    now = datetime.now(timezone.utc)
     upcoming = [p for p in prices if p.start > now]
     if not upcoming:
         return None

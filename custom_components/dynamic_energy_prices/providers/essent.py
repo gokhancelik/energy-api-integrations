@@ -89,9 +89,13 @@ class EssentPriceProvider(PriceProvider):
 
         today_str = datetime.now(AMSTERDAM_TZ).strftime("%Y-%m-%d")
         today_prices = self._cached_days.get(today_str)
-        if today_prices is not None:
-            return today_prices
-        return next(iter(self._cached_days.values()))
+        if today_prices is None:
+            # Never hand out another day's prices as today's: the coordinator
+            # caches (and persists) them under today's date.
+            raise ProviderResponseError(
+                f"Essent response contains no prices for today ({today_str})"
+            )
+        return today_prices
 
     def _parse_response(self, data: dict[str, Any]) -> dict[str, ProviderPrices]:
         """Parse Essent API response into per-date ProviderPrices."""

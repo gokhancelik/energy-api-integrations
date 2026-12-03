@@ -36,7 +36,7 @@
   "issues": {
     "provider_unreachable": {
       "title": "{provider} is unreachable",
-      "description": "The {provider} API has been unreachable for several consecutive updates. The integration will keep retrying automatically.\n\nError: {error}"
+      "description": "The {provider} API has been unreachable for several consecutive updates. The sensors keep showing the cached prices for as long as they cover today, and the integration retries every {retry_minutes} minutes.\n\nError: {error}"
     }
   },
   "services": {
@@ -111,6 +111,14 @@
     },
     "tomorrow_highest_gas_price": {
       "name": "Tomorrow highest gas price"
+    },
+    "data_status": {
+      "name": "Data status",
+      "state": {
+        "ok": "OK",
+        "stale": "Showing cached prices",
+        "no_data": "No price data"
+      }
     }
   },
   "binary_sensor": {

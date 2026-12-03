@@ -24,6 +24,8 @@ CONF_INSTALL_DASHBOARD = "install_dashboard"
 CONF_UNINSTALL_DASHBOARD = "uninstall_dashboard"
 
 DEFAULT_SCAN_INTERVAL_MINUTES = 60
+# While the provider is failing, retry sooner than the normal interval.
+RETRY_INTERVAL_MINUTES = 10
 DEFAULT_CURRENCY = "EUR"
 DEFAULT_UNIT_ELECTRICITY = "EUR/kWh"
 DEFAULT_UNIT_GAS = "EUR/m³"
@@ -45,5 +47,16 @@ ATTR_NEXT_UPDATE = "next_update"
 
 CONSECUTIVE_FAILURE_LIMIT = 3
 ISSUE_ID_PROVIDER_UNREACHABLE = "provider_unreachable"
+
+# Data status sensor states. "no_data" rather than "unavailable", which is a
+# reserved Home Assistant state.
+DATA_STATUS_OK = "ok"
+DATA_STATUS_STALE = "stale"
+DATA_STATUS_NO_DATA = "no_data"
+DATA_STATUS_OPTIONS = [DATA_STATUS_OK, DATA_STATUS_STALE, DATA_STATUS_NO_DATA]
+
+# Persisted price cache (one store per config entry).
+STORAGE_VERSION = 1
+STORAGE_KEY_PREFIX = f"{DOMAIN}.prices"
 
 

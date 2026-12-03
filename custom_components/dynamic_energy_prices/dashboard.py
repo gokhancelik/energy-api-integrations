@@ -54,6 +54,7 @@ _SENSOR_KEYS = (
     "next_gas_price",
     "last_updated",
     "next_update",
+    "data_status",
 )
 _BINARY_KEYS = ("cheap_electricity",)
 
@@ -103,6 +104,10 @@ def build_provider_view(
         return None
 
     cards: list[dict[str, Any]] = []
+
+    data_status = _entity_id(entities, "data_status", "sensor")
+    if data_status is not None:
+        cards.append(_data_status_card(provider_name, data_status))
 
     grid_cards: list[dict[str, Any]] = []
     if current is not None:
@@ -178,6 +183,8 @@ def build_provider_view(
         dbg_entities.append({"entity": last_updated, "name": "Last updated"})
     if next_update is not None:
         dbg_entities.append({"entity": next_update, "name": "Next update"})
+    if data_status is not None:
+        dbg_entities.append({"entity": data_status, "name": "Data status"})
     if current is not None:
         dbg_entities.append(
             {
@@ -206,6 +213,40 @@ def build_provider_view(
         "icon": icon,
         "path": _slugify(provider_name or "provider"),
         "cards": cards,
+    }
+
+
+def _data_status_card(provider_name: str, data_status: str) -> dict[str, Any]:
+    """Warning shown only while prices can't be fetched.
+
+    "stale": cached prices are still shown. "no_data" (or the status sensor
+    itself unavailable): nothing to show until the next successful fetch.
+    """
+    name = provider_name or "The provider"
+    content = "\n".join(
+        [
+            f"{{% set s = '{data_status}' %}}",
+            "{% set since = state_attr(s, 'failing_since') %}",
+            "{% set last = state_attr(s, 'last_successful_update') %}",
+            "{% set retry = state_attr(s, 'next_attempt') %}",
+            "{% if is_state(s, 'stale') %}",
+            f"**Couldn't reach {name}"
+            "{% if since %} since {{ as_timestamp(since) | timestamp_custom('%H:%M') }}{% endif %}.**"
+            " Showing the prices fetched"
+            "{% if last %} at {{ as_timestamp(last) | timestamp_custom('%d-%m %H:%M') }}{% endif %}.",
+            "{% else %}",
+            f"**No price data from {name}.**",
+            "{% endif %}",
+            "{% if retry %}Trying again at"
+            " {{ as_timestamp(retry) | timestamp_custom('%H:%M') }}.{% endif %}",
+        ]
+    )
+    return {
+        "type": "conditional",
+        "conditions": [
+            {"condition": "state", "entity": data_status, "state_not": "ok"}
+        ],
+        "card": {"type": "markdown", "content": content},
     }
 
 

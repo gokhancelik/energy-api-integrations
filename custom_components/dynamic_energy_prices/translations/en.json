@@ -1,0 +1,130 @@
+{
+  "options": {
+    "step": {
+      "init": {
+        "data": {
+          "threshold": "Price threshold (EUR/kWh, leave empty to use today's average)",
+          "include_price_curve": "Include 'Electricity prices' chart card (today and tomorrow, including upcoming hours)",
+          "install_dashboard": "Install or update the Energy Prices dashboard",
+          "uninstall_dashboard": "Uninstall the Energy Prices dashboard"
+        }
+      }
+    }
+  },
+  "config": {
+    "step": {
+      "user": {
+        "data": {
+          "provider": "Energy provider"
+        }
+      },
+      "provider_options": {
+        "data": {
+          "country": "Country"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Failed to connect to the energy provider. Please check your connection and try again.",
+      "invalid_response": "Received an unexpected response from the energy provider. Please try again later.",
+      "unknown": "Unexpected error. Please check the logs for details."
+    },
+    "abort": {
+      "already_configured": "This provider is already configured."
+    }
+  },
+  "issues": {
+    "provider_unreachable": {
+      "title": "{provider} is unreachable",
+      "description": "The {provider} API has been unreachable for several consecutive updates. The sensors keep showing the cached prices for as long as they cover today, and the integration retries every {retry_minutes} minutes.\n\nError: {error}"
+    }
+  },
+  "services": {
+    "force_update": {
+      "name": "Force update",
+      "description": "Force a refresh of energy price data."
+    },
+    "install_dashboard": {
+      "name": "Install dashboard",
+      "description": "Install or update the Energy Prices Lovelace dashboard for all configured entries."
+    },
+    "uninstall_dashboard": {
+      "name": "Uninstall dashboard",
+      "description": "Remove the Energy Prices Lovelace dashboard and its panel."
+    }
+  },
+  "entity": {
+    "sensor": {
+    "current_electricity_price": {
+      "name": "Current electricity price"
+    },
+    "next_electricity_price": {
+      "name": "Next electricity price"
+    },
+    "average_electricity_price": {
+      "name": "Average electricity price"
+    },
+    "lowest_electricity_price": {
+      "name": "Lowest electricity price"
+    },
+    "highest_electricity_price": {
+      "name": "Highest electricity price"
+    },
+    "last_updated": {
+      "name": "Last updated"
+    },
+    "next_update": {
+      "name": "Next update"
+    },
+    "cheapest_3h_block_electricity": {
+      "name": "Cheapest 3h block electricity"
+    },
+    "current_gas_price": {
+      "name": "Current gas price"
+    },
+    "current_electricity_market_price": {
+      "name": "Current electricity market price"
+    },
+    "current_electricity_supplier_markup": {
+      "name": "Current electricity supplier markup"
+    },
+    "current_electricity_energy_tax": {
+      "name": "Current electricity energy tax"
+    },
+    "next_gas_price": {
+      "name": "Next gas price"
+    },
+    "tomorrow_average_electricity_price": {
+      "name": "Tomorrow average electricity price"
+    },
+    "tomorrow_lowest_electricity_price": {
+      "name": "Tomorrow lowest electricity price"
+    },
+    "tomorrow_highest_electricity_price": {
+      "name": "Tomorrow highest electricity price"
+    },
+    "tomorrow_average_gas_price": {
+      "name": "Tomorrow average gas price"
+    },
+    "tomorrow_lowest_gas_price": {
+      "name": "Tomorrow lowest gas price"
+    },
+    "tomorrow_highest_gas_price": {
+      "name": "Tomorrow highest gas price"
+    },
+    "data_status": {
+      "name": "Data status",
+      "state": {
+        "ok": "OK",
+        "stale": "Showing cached prices",
+        "no_data": "No price data"
+      }
+    }
+  },
+  "binary_sensor": {
+    "cheap_electricity": {
+      "name": "Cheap electricity"
+    }
+  }
+}
+}

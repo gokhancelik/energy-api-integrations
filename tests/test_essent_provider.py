@@ -28,6 +28,7 @@ def provider() -> EssentPriceProvider:
 
 
 @pytest.mark.asyncio
+@pytest.mark.freeze_time("2026-06-17 10:00:00")  # the fixture's day
 async def test_successful_fetch(
     provider: EssentPriceProvider, mock_aiohttp_session: Any
 ) -> None:
@@ -127,6 +128,7 @@ async def test_empty_prices_list(
 
 
 @pytest.mark.asyncio
+@pytest.mark.freeze_time("2026-06-17 10:00:00")  # the fixture's day
 async def test_header_fix_applied(
     provider: EssentPriceProvider, mock_aiohttp_session: Any
 ) -> None:
@@ -144,6 +146,7 @@ async def test_header_fix_applied(
 
 
 @pytest.mark.asyncio
+@pytest.mark.freeze_time("2026-06-17 10:00:00")  # the fixture's day
 async def test_fetch_for_date(
     provider: EssentPriceProvider, mock_aiohttp_session: Any
 ) -> None:
@@ -163,6 +166,7 @@ async def test_fetch_for_date(
 
 
 @pytest.mark.asyncio
+@pytest.mark.freeze_time("2026-06-17 10:00:00")  # the fixture's day
 async def test_breakdown_fields(
     provider: EssentPriceProvider, mock_aiohttp_session: Any
 ) -> None:

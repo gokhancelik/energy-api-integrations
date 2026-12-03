@@ -109,23 +109,6 @@ class CheapElectricityBinarySensor(DynamicPriceEntity, BinarySensorEntity):
         return current < threshold
 
     @property
-    def available(self) -> bool:
-        """Return if entity is available."""
-        if not super().available:
-            _LOGGER.warning(
-                "Binary sensor %s is unavailable: coordinator fetch failed",
-                getattr(self, "entity_id", None) or self.name,
-            )
-            return False
-        if self.coordinator.data is None:
-            _LOGGER.warning(
-                "Binary sensor %s is unavailable: no price data",
-                getattr(self, "entity_id", None) or self.name,
-            )
-            return False
-        return True
-
-    @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         """Return the state attributes."""
         current = self._get_current_price()
@@ -137,6 +120,7 @@ class CheapElectricityBinarySensor(DynamicPriceEntity, BinarySensorEntity):
             ATTR_CURRENT_PRICE: current,
             ATTR_AVERAGE_PRICE: avg,
             ATTR_THRESHOLD: threshold,
+            **self._stale_attrs(),
         }
 
     async def async_force_update(self) -> None:

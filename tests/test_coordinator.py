@@ -61,6 +61,8 @@ async def test_coordinator_update_success(hass: Any) -> None:
         assert result is not None
         mock_fetch.assert_called_once()
 
+    await coordinator.async_shutdown()
+
 
 @pytest.mark.asyncio
 async def test_coordinator_update_failure_connection(hass: Any) -> None:
@@ -90,6 +92,8 @@ async def test_coordinator_update_failure_connection(hass: Any) -> None:
         coordinator = DynamicPriceCoordinator(hass, entry)
         with pytest.raises(UpdateFailed, match="Connection error"):
             await coordinator._async_update_data()
+
+    await coordinator.async_shutdown()
 
 
 @pytest.mark.asyncio
@@ -121,6 +125,8 @@ async def test_coordinator_update_failure_response(hass: Any) -> None:
         with pytest.raises(UpdateFailed, match="Response error"):
             await coordinator._async_update_data()
 
+    await coordinator.async_shutdown()
+
 
 @pytest.mark.asyncio
 async def test_coordinator_tomorrow_data_populated(hass: Any) -> None:
@@ -147,12 +153,18 @@ async def test_coordinator_tomorrow_data_populated(hass: Any) -> None:
             ),
         )
 
-        mock_fetch_tomorrow.return_value = ProviderPrices(
-            electricity=EnergyPriceSeries(
-                prices=[PricePoint(start=now, end=now, total_price=0.2)],
-                unit="EUR/kWh",
-            ),
-        )
+        def prices_for(date: str) -> ProviderPrices:
+            # Dated on the requested day: the coordinator caches each result
+            # under the day its prices start on.
+            start = datetime.fromisoformat(f"{date}T12:00:00+01:00")
+            return ProviderPrices(
+                electricity=EnergyPriceSeries(
+                    prices=[PricePoint(start=start, end=start, total_price=0.2)],
+                    unit="EUR/kWh",
+                ),
+            )
+
+        mock_fetch_tomorrow.side_effect = prices_for
 
         entry = type(
             "ConfigEntry",
@@ -170,8 +182,10 @@ async def test_coordinator_tomorrow_data_populated(hass: Any) -> None:
         mock_fetch_tomorrow.assert_called()
         assert coordinator.tomorrow_data is not None
         assert coordinator.tomorrow_data.electricity.prices[0].total_price == 0.2
-        assert coordinator._yesterday_data is not None
+        assert coordinator.yesterday_data is not None
         assert len(coordinator.all_electricity_prices) == 3
+
+    await coordinator.async_shutdown()
 
 
 @pytest.mark.asyncio
@@ -215,6 +229,8 @@ async def test_coordinator_tomorrow_data_none_on_failure(hass: Any) -> None:
 
         assert coordinator.tomorrow_data is None
 
+    await coordinator.async_shutdown()
+
 
 @pytest.mark.asyncio
 async def test_coordinator_issue_raised_after_consecutive_failures(hass: Any) -> None:
@@ -253,6 +269,8 @@ async def test_coordinator_issue_raised_after_consecutive_failures(hass: Any) ->
             assert call_args[0][0] == "dynamic_energy_prices"
             assert call_args[0][1] == "provider_unreachable"
             assert call_args[1]["severity"] == "error"
+
+    await coordinator.async_shutdown()
 
 
 @pytest.mark.asyncio
@@ -313,6 +331,8 @@ async def test_coordinator_issue_cleared_on_success(hass: Any) -> None:
                     "dynamic_energy_prices", "provider_unreachable"
                 )
 
+    await coordinator.async_shutdown()
+
 
 @pytest.mark.asyncio
 async def test_coordinator_no_issue_below_threshold(hass: Any) -> None:
@@ -347,6 +367,8 @@ async def test_coordinator_no_issue_below_threshold(hass: Any) -> None:
         issues = getattr(hass, "issues", None)
         if issues is not None:
             issues.async_create_issue.assert_not_called()
+
+    await coordinator.async_shutdown()
 
 
 @pytest.mark.asyncio
@@ -392,6 +414,8 @@ async def test_coordinator_last_successful_data(hass: Any) -> None:
             assert coordinator.last_successful_data is not None
             assert coordinator.last_successful_data.electricity.prices[0].total_price == 0.1
 
+    await coordinator.async_shutdown()
+
 
 @pytest.mark.asyncio
 async def test_coordinator_last_update_time(hass: Any) -> None:
@@ -435,3 +459,7 @@ async def test_coordinator_last_update_time(hass: Any) -> None:
 
             assert coordinator.last_update_time is not None
             assert isinstance(coordinator.last_update_time, datetime)
+
+    await coordinator.async_shutdown()
+
+

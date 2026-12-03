@@ -128,14 +128,9 @@ def test_calculate_max_price_empty() -> None:
 
 def test_find_current_price() -> None:
     """Test finding the current price point."""
-    now = datetime.now().astimezone()
-    current_hour = now.hour
+    start = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
     prices = [
-        PricePoint(
-            start=datetime(now.year, now.month, now.day, current_hour, 0, 0).astimezone(),
-            end=datetime(now.year, now.month, now.day, current_hour + 1, 0, 0).astimezone(),
-            total_price=0.254,
-        ),
+        PricePoint(start=start, end=start + timedelta(hours=1), total_price=0.254),
     ]
     current = find_current_price(prices)
     assert current is not None

@@ -30,6 +30,8 @@ def _mock_homeassistant() -> None:
         ha_mock.config_entries = MagicMock()
         ha_mock.const = MagicMock()
         ha_mock.core = MagicMock()
+        # @callback must keep the decorated function (a MagicMock would replace it).
+        ha_mock.core.callback = lambda func: func
         ha_mock.helpers = MagicMock()
         ha_mock.helpers.update_coordinator = MagicMock()
         ha_mock.helpers.entity_platform = MagicMock()
@@ -52,6 +54,7 @@ def _mock_homeassistant() -> None:
 
         # Provide real dataclass bases so DynamicEnergySensorDescription can inherit
         class SensorDeviceClass:
+            ENUM = "enum"
             MONETARY = "monetary"
             TIMESTAMP = "timestamp"
 
@@ -67,6 +70,7 @@ def _mock_homeassistant() -> None:
             state_class: str | None = None
             entity_registry_enabled_default: bool = True
             entity_category: Any = None
+            options: list[str] | None = None
 
         class SensorEntity:
             pass
@@ -109,10 +113,16 @@ def _mock_homeassistant() -> None:
             pass
 
         class MockDataUpdateCoordinator:
+            """Mimics the parts of HA's DataUpdateCoordinator the code uses."""
+
             def __init__(self, hass, logger, **kwargs: Any):
                 self.hass = hass
                 self.logger = logger
                 self.data = None
+                self.update_interval = kwargs.get("update_interval")
+                self.update_method = kwargs.get("update_method")
+                self.last_update_success = True
+                self.last_exception = None
 
             def __class_getitem__(cls, item):  # type: ignore[misc]
                 return cls
@@ -120,6 +130,30 @@ def _mock_homeassistant() -> None:
             @property
             def available(self) -> bool:
                 return True
+
+            async def async_refresh(self) -> None:
+                # Like HA: keep the previous data when the update fails.
+                try:
+                    self.data = await self._async_update_data()
+                except UpdateFailed as err:
+                    self.last_update_success = False
+                    self.last_exception = err
+                else:
+                    self.last_update_success = True
+                    self.last_exception = None
+                self.async_update_listeners()
+
+            async def async_config_entry_first_refresh(self) -> None:
+                await self.async_refresh()
+
+            async def async_request_refresh(self) -> None:
+                await self.async_refresh()
+
+            def async_update_listeners(self) -> None:
+                pass
+
+            async def async_shutdown(self) -> None:
+                pass
 
         ha_mock.helpers.update_coordinator.UpdateFailed = UpdateFailed
 
@@ -129,12 +163,43 @@ def _mock_homeassistant() -> None:
         ha_mock.helpers.update_coordinator.CoordinatorEntity = CoordinatorEntity
         ha_mock.helpers.update_coordinator.DataUpdateCoordinator = MockDataUpdateCoordinator
         ha_mock.config_entries.ConfigEntry = ConfigEntry
+        class MemoryStore:
+            """In-memory stand-in for homeassistant.helpers.storage.Store."""
+
+            def __init__(self, hass: Any, version: int, key: str, **kwargs: Any):
+                self.key = key
+
+            async def async_load(self) -> Any:
+                import copy
+                return copy.deepcopy(MEMORY_STORAGE.get(self.key))
+
+            async def async_save(self, data: Any) -> None:
+                import copy
+                MEMORY_STORAGE[self.key] = copy.deepcopy(data)
+
+            async def async_remove(self) -> None:
+                MEMORY_STORAGE.pop(self.key, None)
+
+        ha_mock.helpers.storage = MagicMock()
+        ha_mock.helpers.storage.Store = MemoryStore
+        sys.modules["homeassistant.helpers.storage"] = ha_mock.helpers.storage
         sys.modules["homeassistant.helpers.device_registry"] = MagicMock()
         sys.modules["homeassistant.helpers.typing"] = MagicMock()
         sys.modules["homeassistant.loader"] = MagicMock()
 
 
+# Backing dict for the mocked Store (only used when HA is mocked).
+MEMORY_STORAGE: dict[str, Any] = {}
+
 _mock_homeassistant()
+
+
+@pytest.fixture(autouse=True)
+def _clear_memory_storage() -> Generator[None, None, None]:
+    """Isolate the mocked Store between tests."""
+    MEMORY_STORAGE.clear()
+    yield
+    MEMORY_STORAGE.clear()
 
 _HAS_HA_FIXTURES: bool
 try:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -20,7 +20,13 @@ from homeassistant.helpers import entity_platform
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import StateType
 
-from .const import ATTR_PRICE_BREAKDOWN, ATTR_PROVIDER, DynamicEnergyPricesConfigEntry, SERVICE_FORCE_UPDATE
+from .const import (
+    ATTR_PRICE_BREAKDOWN,
+    ATTR_PROVIDER,
+    DATA_STATUS_OPTIONS,
+    DynamicEnergyPricesConfigEntry,
+    SERVICE_FORCE_UPDATE,
+)
 from .coordinator import DynamicPriceCoordinator
 from .entity import DynamicPriceEntity
 _LOGGER = logging.getLogger(__name__)
@@ -193,7 +199,7 @@ def _current_energy_tax_value(prices: ProviderPrices) -> float | None:
 
 def _future_prices(prices: list[PricePoint]) -> list[PricePoint]:
     """Filter to only price points that are still in the future."""
-    now = datetime.now().astimezone()
+    now = datetime.now(timezone.utc)
     return [p for p in prices if p.end > now]
 
 
@@ -261,11 +267,32 @@ def _last_update_value(coordinator: DynamicPriceCoordinator) -> str | None:
 
 
 def _next_update_value(coordinator: DynamicPriceCoordinator) -> str | None:
-    """Return the next scheduled update time as an ISO datetime string."""
-    if coordinator.last_update_time is None or coordinator.update_interval is None:
-        return None
-    next_time = coordinator.last_update_time + coordinator.update_interval
-    return next_time.isoformat()
+    """Return when the next fetch is due (sooner while the provider fails)."""
+    next_time = coordinator.next_refresh_time
+    return next_time.isoformat() if next_time is not None else None
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+def _data_status_value(coordinator: DynamicPriceCoordinator) -> str:
+    """Return ok, stale (cached prices shown) or no_data."""
+    return coordinator.data_status
+
+
+def _data_status_attrs(
+    coordinator: DynamicPriceCoordinator, provider_id: str
+) -> dict[str, Any]:
+    """Explain the data status: when prices were fetched, why, what's next."""
+    return {
+        ATTR_PROVIDER: provider_id,
+        "last_successful_update": _iso(coordinator.last_update_time),
+        "failing_since": _iso(coordinator.failing_since),
+        "consecutive_failures": coordinator.consecutive_failures,
+        "last_error": coordinator.last_error,
+        "next_attempt": _iso(coordinator.next_refresh_time),
+    }
 
 
 def _price_extra_attrs(
@@ -403,6 +430,20 @@ DIAGNOSTIC_SENSORS: tuple[DynamicEnergySensorDescription, ...] = (
         coordinator_value_fn=_next_update_value,
         entity_category=EntityCategory.DIAGNOSTIC,
         entity_registry_enabled_default=False,
+    ),
+)
+
+STATUS_SENSORS: tuple[DynamicEnergySensorDescription, ...] = (
+    DynamicEnergySensorDescription(
+        key="data_status",
+        translation_key="data_status",
+        name="Data status",
+        device_class=SensorDeviceClass.ENUM,
+        options=DATA_STATUS_OPTIONS,
+        value_fn=lambda _: None,
+        coordinator_value_fn=_data_status_value,
+        coordinator_extra_attrs_fn=_data_status_attrs,
+        entity_category=EntityCategory.DIAGNOSTIC,
     ),
 )
 
@@ -555,7 +596,7 @@ async def async_setup_entry(
             DynamicPriceSensor(coordinator, description, provider_id, provider_display_name)
         )
 
-    for description in DIAGNOSTIC_SENSORS:
+    for description in (*DIAGNOSTIC_SENSORS, *STATUS_SENSORS):
         entities.append(
             DynamicPriceSensor(coordinator, description, provider_id, provider_display_name)
         )
@@ -650,6 +691,13 @@ class DynamicPriceSensor(DynamicPriceEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         """Return the state attributes."""
+        attrs = self._base_attributes()
+        if attrs is None or self.entity_description.coordinator_value_fn:
+            return attrs
+        # Price sensors say whether they show cached prices.
+        return {**attrs, **self._stale_attrs()}
+
+    def _base_attributes(self) -> dict[str, Any] | None:
         if self.entity_description.coordinator_extra_attrs_fn:
             return self.entity_description.coordinator_extra_attrs_fn(
                 self.coordinator, self._provider_id
@@ -663,28 +711,20 @@ class DynamicPriceSensor(DynamicPriceEntity, SensorEntity):
 
     @property
     def available(self) -> bool:
-        """Return if entity is available."""
-        if not super().available:
-            _LOGGER.warning(
-                "Sensor %s is unavailable: coordinator fetch failed",
-                getattr(self, "entity_id", None) or self.name,
-            )
-            return False
+        """Available while the day this sensor needs is cached.
+
+        A failed fetch alone doesn't make a sensor unavailable: the Data
+        status sensor reports it. Status/diagnostic sensors are always
+        available. Nothing is logged here (this runs on every state write);
+        the coordinator logs the outage and the recovery once.
+        """
+        if self.entity_description.coordinator_value_fn:
+            return True
         prices = self._get_prices()
         if prices is None:
-            _LOGGER.warning(
-                "Sensor %s is unavailable: no price data",
-                getattr(self, "entity_id", None) or self.name,
-            )
             return False
         if self.entity_description.available_fn:
-            available = self.entity_description.available_fn(prices)
-            if not available:
-                _LOGGER.warning(
-                    "Sensor %s is unavailable: availability check failed",
-                    getattr(self, "entity_id", None) or self.name,
-                )
-            return available
+            return self.entity_description.available_fn(prices)
         return True
 
     async def async_force_update(self) -> None:

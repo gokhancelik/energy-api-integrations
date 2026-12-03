@@ -115,6 +115,18 @@ The `current_electricity_market_price` sensor can be used as the
 |---|---|---|
 | `cheap_electricity` | ON when the current price is below today's average price | ❌ |
 
+### Data status sensor
+
+| Sensor | Description | Enabled by default |
+|---|---|---|
+| `data_status` | `ok`, `stale` (provider unreachable, cached prices shown) or `no_data` | ✅ |
+
+Its attributes say what is going on: `last_successful_update`,
+`failing_since`, `consecutive_failures`, `last_error` and `next_attempt`.
+Every price sensor also has a `data_stale` attribute (plus
+`last_successful_update` while stale), so automations can tell cached prices
+from fresh ones.
+
 ### Extra attributes
 
 The `current_electricity_price` sensor includes:
@@ -296,8 +308,22 @@ entity prefix with your own provider's prefix.
 
 The integration polls your provider's API every **60 minutes** with a random
 start-minute offset (0–59) to spread load evenly across users. Each request
-has a **15-second timeout**. If a request fails, the coordinator keeps the
-last successful data and retries on the next cycle.
+has a **15-second timeout**.
+
+Prices are cached per day (today, tomorrow and, for Essent, yesterday) and
+saved to Home Assistant's storage. If a request fails:
+
+- The sensors **stay available** and keep showing the cached prices for as
+  long as the cache covers the day they need. At midnight they move on to
+  the cached prices of the new day. A sensor only becomes unavailable when
+  its day isn't cached at all (e.g. tomorrow's prices were never fetched).
+- The `data_status` sensor turns `stale` and tells you when the prices were
+  fetched and when the next attempt is. The auto-installed dashboard shows a
+  warning card while this lasts.
+- The integration **retries every 10 minutes** until a fetch succeeds, then
+  goes back to every 60 minutes.
+- After a Home Assistant restart during an outage, setup uses the saved
+  cache instead of failing.
 
 After **3 consecutive failures** a repair issue is created in **Settings >
 Repairs** with the error details. It is cleared automatically on the next
@@ -315,6 +341,9 @@ successful fetch.
 - Binary sensor that indicates when the current price is below a configurable
   threshold (defaults to the day's average price)
 - Diagnostics sensors showing the last update time and next scheduled update
+- Keeps showing cached prices while the provider is unreachable, with a
+  `data_status` sensor, retries every 10 minutes and a cache that survives
+  restarts
 - Force‑update service to trigger an immediate refresh
 - `hourly_prices` attribute on `current_electricity_price` spanning all
   available days (yesterday + today + tomorrow for Essent), for scheduling
@@ -351,6 +380,7 @@ successful fetch.
 | Tomorrow sensors missing | Provider does not support date-based queries (Essent) | Expected — not available for Essent |
 | Gas sensors missing | Provider returned no gas data, or only electricity is available | Expected — check provider capabilities |
 | Prices seem wrong / outdated | Data is polled every 60 minutes | Use the `force_update` service to trigger an immediate refresh |
+| `data_status` is `stale` | The provider API is unreachable; cached prices are shown | Nothing to do: it retries every 10 minutes. Check `last_error` on the sensor or the repair issue |
 
 ## Adding a new provider
 

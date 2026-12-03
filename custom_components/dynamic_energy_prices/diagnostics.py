@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from homeassistant.core import HomeAssistant
@@ -9,6 +10,10 @@ from homeassistant.helpers.device_registry import DeviceEntry
 
 from .const import DynamicEnergyPricesConfigEntry
 from .coordinator import DynamicPriceCoordinator
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value is not None else None
 
 
 async def async_get_config_entry_diagnostics(
@@ -25,6 +30,13 @@ async def async_get_config_entry_diagnostics(
             "last_exception": str(coordinator.last_exception)
             if coordinator.last_exception
             else None,
+            "data_status": coordinator.data_status,
+            "consecutive_failures": coordinator.consecutive_failures,
+            "last_error": coordinator.last_error,
+            "last_successful_update": _iso(coordinator.last_update_time),
+            "failing_since": _iso(coordinator.failing_since),
+            "next_attempt": _iso(coordinator.next_refresh_time),
+            "cached_dates": list(coordinator.cached_dates),
         },
     }
 

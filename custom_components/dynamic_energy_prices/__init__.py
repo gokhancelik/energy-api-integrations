@@ -41,7 +41,13 @@ async def async_setup_entry(
 ) -> bool:
     """Set up Dynamic Energy Prices from a config entry."""
     coordinator = DynamicPriceCoordinator(hass, entry)
-    await coordinator.async_config_entry_first_refresh()
+    await coordinator.async_load_cache()
+    if coordinator.data is not None:
+        # Cached prices for today exist (e.g. a restart during an outage):
+        # set up with them even if the provider is unreachable right now.
+        await coordinator.async_refresh()
+    else:
+        await coordinator.async_config_entry_first_refresh()
 
     entry.runtime_data = coordinator
 
@@ -78,3 +84,10 @@ async def async_unload_entry(
         entry.runtime_data = None  # type: ignore[arg-type]
 
     return unload_ok
+
+
+async def async_remove_entry(
+    hass: HomeAssistant, entry: DynamicEnergyPricesConfigEntry
+) -> None:
+    """Delete the entry's persisted price cache when it is removed."""
+    await DynamicPriceCoordinator.async_remove_cache(hass, entry.entry_id)
