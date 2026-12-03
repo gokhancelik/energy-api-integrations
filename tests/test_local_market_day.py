@@ -57,7 +57,11 @@ async def test_coordinator_tomorrow_is_local_tomorrow_after_midnight(
             "ConfigEntry", (), {"entry_id": "test", "data": {"provider": "essent"}}
         )()
         coordinator = DynamicPriceCoordinator(hass, entry)
-        today = await coordinator._async_update_data()
+        try:
+            today = await coordinator._async_update_data()
+        finally:
+            # Cancel the hourly sync timer (HA's test harness fails on lingering timers).
+            await coordinator.async_shutdown()
 
     tomorrow = coordinator.tomorrow_data
     assert tomorrow is not None

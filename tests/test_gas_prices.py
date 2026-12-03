@@ -326,7 +326,11 @@ async def test_coordinator_builds_separate_gas_and_electricity_curves(
             "ConfigEntry", (), {"entry_id": "test", "data": {"provider": "essent"}}
         )()
         coordinator = DynamicPriceCoordinator(hass, entry)
-        await coordinator._async_update_data()
+        try:
+            await coordinator._async_update_data()
+        finally:
+            # Cancel the hourly sync timer (HA's test harness fails on lingering timers).
+            await coordinator.async_shutdown()
 
     gas = coordinator.all_gas_prices
     electricity = coordinator.all_electricity_prices
