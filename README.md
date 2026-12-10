@@ -2,6 +2,8 @@
 
 [![Coverage Status](https://coveralls.io/repos/github/gokhancelik/energy-api-integrations/badge.svg?branch=main)](https://coveralls.io/github/gokhancelik/energy-api-integrations?branch=main)
 [![Quality Scale](https://img.shields.io/badge/quality%20scale-platinum-%234285F4)](https://developers.home-assistant.io/docs/core/integration-quality-scale/)
+[![Installs](https://img.shields.io/badge/dynamic/json?color=41BDF5&logo=home-assistant&label=installs&cacheSeconds=15600&url=https://analytics.home-assistant.io/custom_integrations.json&query=$.dynamic_energy_prices.total)](https://analytics.home-assistant.io/custom_integrations)
+[![GitHub stars](https://img.shields.io/github/stars/gokhancelik/energy-api-integrations?style=flat)](https://github.com/gokhancelik/energy-api-integrations/stargazers)
 
 A Home Assistant custom integration for dynamic/real-time energy prices in the
 Netherlands and Belgium, with a provider-pluggable architecture.
